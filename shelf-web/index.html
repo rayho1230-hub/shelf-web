@@ -95,6 +95,24 @@ async function start(id){
 }
 
 async function loadBooks(){const{data,error}=await sb.from('books').select('*');if(!error){books=data;render()}}
+async function shrinkEpub(buf,say){
+  const zip=await JSZip.loadAsync(buf);
+  const names=Object.keys(zip.files).filter(n=>!zip.files[n].dir&&/\.(jpe?g|png)$/i.test(n));
+  let i=0;
+  for(const n of names){
+    say('Shrinking images… '+(++i)+' of '+names.length);
+    const blob=await zip.file(n).async('blob');if(blob.size<120*1024)continue;
+    const bmp=await createImageBitmap(blob).catch(()=>null);if(!bmp)continue;
+    const sc=Math.min(1,1600/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(bmp.width*sc));c.height=Math.max(1,Math.round(bmp.height*sc));
+    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);if(bmp.close)bmp.close();
+    const jpg=/\.jpe?g$/i.test(n),out=await new Promise(r=>c.toBlob(r,jpg?'image/jpeg':'image/png',.72));
+    if(out&&out.size<blob.size)zip.file(n,out);
+  }
+  const mt=zip.file('mimetype');if(mt)zip.file('mimetype',await mt.async('string'),{compression:'STORE'});
+  say('Packing the book…');
+  return zip.generateAsync({type:'arraybuffer',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
+}
 const hue=t=>{let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))%360;return h};
 function render(){
   const g=$('#grid');g.textContent='';show('#empty',books.length===0);
@@ -116,11 +134,14 @@ $('#file').onchange=async e=>{
   for(const f of e.target.files){
     setStatus('Adding '+f.name+'…');let st='reading the file';
     try{
-      const buf=await f.arrayBuffer();st='parsing the EPUB';let m={},cover='';
+      let buf=await f.arrayBuffer();st='parsing the EPUB';let m={},cover='';
       try{const b=ePub(buf.slice(0));await b.ready;m=await b.loaded.metadata;try{const u=await b.coverUrl();if(u)cover=await thumb(u)}catch(_){}}catch(_){}
       const id=crypto.randomUUID(),path=uid+'/'+id+'.epub';
-      st='uploading';if(f.size>50*1048576)throw new Error('This file is '+(f.size/1048576).toFixed(1)+' MB, over the 50 MB limit.');const u=await sb.storage.from('books').upload(path,new Blob([buf],{type:'application/epub+zip'}),{contentType:'application/epub+zip'});if(u.error)throw new Error(u.error.message+' (file is '+(f.size/1048576).toFixed(1)+' MB)');
-      st='saving to your library';const ins=await sb.from('books').insert({id,title:m.title||f.name.replace(/\.epub$/i,''),author:m.creator||'',cover,path,size:f.size});
+      const LIM=49*1048576;
+      if(buf.byteLength>LIM){st='shrinking the images';buf=await shrinkEpub(buf,setStatus);
+        if(buf.byteLength>LIM)throw new Error('Still '+(buf.byteLength/1048576).toFixed(1)+' MB after shrinking images. Try a smaller edition or compress it in Calibre.')}
+      st='uploading';const u=await sb.storage.from('books').upload(path,new Blob([buf],{type:'application/epub+zip'}),{contentType:'application/epub+zip'});if(u.error)throw new Error(u.error.message+' (file is '+(f.size/1048576).toFixed(1)+' MB)');
+      st='saving to your library';const ins=await sb.from('books').insert({id,title:m.title||f.name.replace(/\.epub$/i,''),author:m.creator||'',cover,path,size:buf.byteLength});
       if(ins.error){await sb.storage.from('books').remove([path]);throw ins.error}
       idbSet(path,buf);setStatus('Synced');
       if(!books.find(b=>b.id===id))await loadBooks();
