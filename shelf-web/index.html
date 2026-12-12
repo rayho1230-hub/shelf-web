@@ -43,7 +43,7 @@ main{padding:20px;max-width:1000px;margin:0 auto}
 </style></head><body>
 <div id="setup" hidden><main><h2>Setup needed</h2><p>Open <code>config.js</code>, add your Supabase URL and anon key, and reload. See README.md.</p></main></div>
 <div id="auth" hidden><main class="auth"><h1>📚 Shelf</h1>
-<input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+<input id="em" type="email" name="email" placeholder="Email" autocomplete="username email"><input id="pw" type="password" placeholder="Password (6+ characters)" name="password" autocomplete="current-password">
 <div><button class="btn pri" id="in">Sign in</button> <button class="btn" id="up">Create account</button></div><p id="am"></p></main></div>
 <div id="app" hidden>
 <header><h1>📚 Shelf</h1><span id="status"></span><label class="btn pri">Add EPUB<input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden></label><button class="btn" id="out">Sign out</button></header>
@@ -70,18 +70,19 @@ const idbSet=async(k,v)=>{try{const d=await idb();d.transaction('f','readwrite')
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(!C.url||C.url.startsWith('YOUR')){show('#setup')}else{
-  sb=supabase.createClient(C.url,C.key);
+  sb=supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'shelf-auth',storage:window.localStorage}});
   sb.auth.onAuthStateChange((ev,s)=>setTimeout(()=>{
     if(s){if(uid!==s.user.id)start(s.user.id)}
     else{uid=null;books=[];if(chan){sb.removeChannel(chan);chan=null}show('#app',false);$('#reader').classList.remove('on');show('#auth')}
   },0));
 }
+try{localStorage.setItem('t','1');localStorage.removeItem('t')}catch(e){$('#am').textContent='This browser is blocking storage, so you will have to sign in every time. Use a normal (non-private) tab, or add the app to your home screen.'}
 $('#in').onclick=async()=>{const{error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});$('#am').textContent=error?error.message:''};
 $('#up').onclick=async()=>{const{data,error}=await sb.auth.signUp({email:$('#em').value.trim(),password:$('#pw').value});$('#am').textContent=error?error.message:(data.session?'':'Check your email to confirm your account, then sign in.')};
 $('#out').onclick=()=>sb.auth.signOut();
 
 async function start(id){
-  uid=id;show('#auth',false);show('#app');setStatus('Loading…');
+  uid=id;try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}show('#auth',false);show('#app');setStatus('Loading…');
   const{data,error}=await sb.from('books').select('*').order('updated_at',{ascending:false});
   if(error){setStatus('Couldn’t load library: '+error.message);return}
   books=data;render();setStatus('Synced');
