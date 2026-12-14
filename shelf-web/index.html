@@ -32,12 +32,12 @@ main{padding:20px;max-width:1000px;margin:0 auto}
 .top select{flex:1;min-width:0;background:var(--ui);color:var(--ink);border:1px solid #8883;border-radius:8px;padding:6px}
 #stage{flex:1;position:relative;min-height:0;width:100%;max-width:1100px;margin:0 auto}
 #book{position:absolute;inset:0;background:var(--page);box-shadow:0 6px 28px #0004;border-radius:3px;overflow:hidden}
-#viewer{position:absolute;inset:20px 40px}
+#viewer{position:absolute;inset:16px 14px}@media(min-width:700px){#viewer{inset:24px 48px}}
 #reader.scroll #viewer{inset:0}
 #viewer.flip{animation:flip .25s ease-out}@keyframes flip{from{opacity:.25}to{opacity:1}}
 #stage.wide #book::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:70px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#0002 50%,transparent);pointer-events:none}
-.edge{position:absolute;top:0;bottom:0;width:40px;border:0;background:none;color:var(--ink);opacity:.45;font-size:30px;cursor:pointer}#prev{left:0}#next{right:0}
-#reader.scroll .edge{display:none}
+.zone{position:absolute;top:0;bottom:0;width:25%;border:0;background:none;padding:0;cursor:pointer;z-index:2;-webkit-tap-highlight-color:transparent}#prev{left:0}#next{right:0}
+#reader.scroll .zone{display:none}
 .bot .bar{flex:1;height:4px;background:#8883}.bot .bar i{background:var(--acc)}#rpct{min-width:38px;text-align:right}
 #banner{display:none;position:absolute;left:12px;right:12px;top:8px;z-index:5;background:var(--ui);color:var(--ink);border:1px solid var(--acc);border-radius:10px;padding:10px 12px;font:14px system-ui;gap:10px;align-items:center}#banner.on{display:flex}#banner span{flex:1}
 </style></head><body>
@@ -51,7 +51,7 @@ main{padding:20px;max-width:1000px;margin:0 auto}
 <div id="reader">
 <div class="top"><button class="btn" id="back" aria-label="Back to library">←</button><select id="toc" aria-label="Chapters"></select><button class="btn" id="mode"></button><button class="btn" id="th" aria-label="Change page color">◐</button><button class="btn" id="fm">A−</button><button class="btn" id="fp">A+</button></div>
 <div id="stage"><div id="book"><div id="viewer"></div></div><div id="banner"><span id="bmsg"></span><button class="btn pri" id="bgo">Jump</button><button class="btn" id="bno">Dismiss</button></div>
-<button class="edge" id="prev" aria-label="Previous page">‹</button><button class="edge" id="next" aria-label="Next page">›</button></div>
+<button class="zone" id="prev" aria-label="Previous page"></button><button class="zone" id="next" aria-label="Next page"></button></div>
 <div class="bot"><div class="bar"><i id="rbar" style="width:0"></i></div><span id="rpct">0%</span></div></div>
 <script src="config.js"></script><script src="supabase.js"></script><script src="jszip.min.js"></script><script src="epub.min.js"></script>
 <script>
@@ -157,7 +157,7 @@ const INK={paper:['#3b2f22','#8a4b2a'],white:['#1a1a1a','#1a56a0'],night:['#cfc9
 function applyUI(){
   const r=$('#reader');r.classList.remove('t-white','t-night');if(rtheme!=='paper')r.classList.add('t-'+rtheme);
   r.classList.toggle('scroll',mode==='scroll');$('#mode').textContent=mode==='scroll'?'Pages':'Scroll';
-  $('#stage').classList.toggle('wide',mode!=='scroll'&&$('#stage').clientWidth>=980)
+  $('#stage').classList.toggle('wide',mode!=='scroll'&&$('#stage').clientWidth>=1000)
 }
 function contentTheme(){
   const [ink,link]=INK[rtheme],font="'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif";
@@ -175,13 +175,17 @@ function contentTheme(){
   }
 }
 function setPct(p){p=Math.max(0,Math.min(1,p||0));$('#rbar').style.width=p*100+'%';$('#rpct').textContent=Math.round(p*100)+'%';return p}
+let tocIdx=[],lastIdx=-1;
+const baseName=h=>{const x=String(h).split('#')[0];try{return decodeURIComponent(x).split('/').pop()}catch(e){return x.split('/').pop()}};
+const idxOf=h=>{const it=(book.spine.spineItems||[]).find(x=>baseName(x.href)===baseName(h));return it?it.index:-1};
+function syncToc(i){lastIdx=i;let best=-1;for(let k=0;k<tocIdx.length;k++)if(tocIdx[k]>=0&&tocIdx[k]<=i&&(best<0||tocIdx[k]>tocIdx[best]))best=k;if(best>=0)$('#toc').selectedIndex=best}
 const go=n=>{if(!rend||mode==='scroll')return;n>0?rend.next():rend.prev()};
 async function mount(cfi){
   if(rend){try{rend.destroy()}catch(e){}rend=null}
   $('#viewer').textContent='';applyUI();const scroll=mode==='scroll';
   rend=book.renderTo('viewer',scroll?{manager:'continuous',flow:'scrolled',width:'100%',height:'100%'}:{width:'100%',height:'100%',flow:'paginated',spread:'auto',minSpreadWidth:900});
   rend.themes.default(contentTheme());rend.themes.fontSize(fsz+'%');
-  rend.on('relocated',loc=>{if(!cur)return;cur.cfi=loc.start.cfi;const p=book.locations.length()?book.locations.percentageFromCfi(loc.start.cfi):loc.start.percentage;cur.pct=setPct(p);clearTimeout(saveT);saveT=setTimeout(flush,1500);
+  rend.on('relocated',loc=>{if(!cur)return;cur.cfi=loc.start.cfi;syncToc(loc.start.index);const p=book.locations.length()?book.locations.percentageFromCfi(loc.start.cfi):loc.start.percentage;cur.pct=setPct(p);clearTimeout(saveT);saveT=setTimeout(flush,1500);
     if(!scroll){const v=$('#viewer');v.classList.remove('flip');void v.offsetWidth;v.classList.add('flip')}});
   rend.on('keyup',k=>{if(k.key==='ArrowRight')go(1);if(k.key==='ArrowLeft')go(-1)});
   if(!scroll){let sx=0;rend.on('touchstart',e=>{sx=e.changedTouches[0].screenX});rend.on('touchend',e=>{const d=e.changedTouches[0].screenX-sx;if(Math.abs(d)>50)go(d<0?1:-1)})}
@@ -195,7 +199,7 @@ async function openBook(b){
     if(!buf){const r=await sb.storage.from('books').download(b.path);if(r.error)throw r.error;buf=await r.data.arrayBuffer();idbSet(b.path,buf)}
     st='opening the EPUB';book=ePub(buf);
     st='showing the first page';await mount(b.cfi);
-    book.loaded.navigation.then(n=>{const s=$('#toc');const add=(a,d)=>a.forEach(it=>{const o=document.createElement('option');o.value=it.href;o.textContent='\u00a0\u00a0'.repeat(d)+it.label.trim();s.append(o);if(it.subitems)add(it.subitems,d+1)});add(n.toc,0)});
+    book.loaded.navigation.then(n=>{const s=$('#toc');const add=(a,d)=>a.forEach(it=>{const o=document.createElement('option');o.value=it.href;o.textContent='\u00a0\u00a0'.repeat(d)+it.label.trim();s.append(o);tocIdx.push(idxOf(it.href));if(it.subitems)add(it.subitems,d+1)});tocIdx=[];add(n.toc,0);syncToc(lastIdx)});
     book.locations.generate(1500).then(()=>{if(rend&&rend.location&&cur)cur.pct=setPct(book.locations.percentageFromCfi(rend.location.start.cfi))});
   }catch(e){$('#viewer').textContent='Couldn’t open this book while '+st+': '+msg(e)}
 }
