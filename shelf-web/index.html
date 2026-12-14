@@ -49,7 +49,7 @@ main{padding:20px;max-width:1000px;margin:0 auto}
 <div><button class="btn pri" id="in">Sign in</button> <button class="btn" id="up">Create account</button></div><p id="am"></p></main></div>
 <div id="app" hidden>
 <header><h1>📚 Shelf</h1><span id="status"></span><label class="btn pri">Add EPUB<input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden></label><button class="btn" id="out">Sign out</button></header>
-<main><div id="grid"></div><div id="empty" hidden>Your shelf is empty. Add an EPUB to start reading.</div><p style="text-align:center;font:12px system-ui,sans-serif;color:var(--mute);margin-top:40px">Build 8 · image sizing fix</p></main></div>
+<main><div id="grid"></div><div id="empty" hidden>Your shelf is empty. Add an EPUB to start reading.</div><p style="text-align:center;font:12px system-ui,sans-serif;color:var(--mute);margin-top:40px">Build 9 · links open</p></main></div>
 <div id="reader">
 <div class="top"><button class="btn" id="back" aria-label="Back to library">←</button><select id="toc" aria-label="Chapters"></select><button class="btn" id="mode"></button><button class="btn" id="th" aria-label="Change page color">◐</button><button class="btn" id="fm">A−</button><button class="btn" id="fp">A+</button></div>
 <div id="stage"><div id="book"><div id="viewer"></div></div><div id="banner"><span id="bmsg"></span><button class="btn pri" id="bgo">Jump</button><button class="btn" id="bno">Dismiss</button></div>
@@ -203,12 +203,19 @@ let tocIdx=[],lastIdx=-1;
 const baseName=h=>{const x=String(h).split('#')[0];try{return decodeURIComponent(x).split('/').pop()}catch(e){return x.split('/').pop()}};
 const idxOf=h=>{const it=(book.spine.spineItems||[]).find(x=>baseName(x.href)===baseName(h));return it?it.index:-1};
 function syncToc(i){lastIdx=i;let best=-1;for(let k=0;k<tocIdx.length;k++)if(tocIdx[k]>=0&&tocIdx[k]<=i&&(best<0||tocIdx[k]>tocIdx[best]))best=k;if(best>=0)$('#toc').selectedIndex=best}
+function openExternal(url){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';document.body.appendChild(a);a.click();a.remove()}
 const go=n=>{if(!rend||mode==='scroll')return;n>0?rend.next():rend.prev()};
 async function mount(cfi){
   if(rend){try{rend.destroy()}catch(e){}rend=null}
   $('#viewer').textContent='';applyUI();const scroll=mode==='scroll';
   rend=book.renderTo('viewer',scroll?{manager:'continuous',flow:'scrolled',width:'100%',height:'100%'}:{width:'100%',height:'100%',flow:'paginated',spread:'auto',minSpreadWidth:800});
   rend.themes.default(contentTheme());rend.themes.fontSize(fsz+'%');
+  // The book sits in a sandboxed frame that blocks popups, so open web links from the main page instead.
+  rend.hooks.content.register(c=>{c.document.addEventListener('click',e=>{
+    const a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;
+    const h=a.getAttribute('href')||'';
+    if(/^(https?:|mailto:|tel:)/i.test(h)){e.preventDefault();e.stopPropagation();openExternal(a.href||h)}
+  },true)});
   rend.on('relocated',loc=>{if(!cur)return;cur.cfi=loc.start.cfi;syncToc(loc.start.index);const p=book.locations.length()?book.locations.percentageFromCfi(loc.start.cfi):loc.start.percentage;cur.pct=setPct(p);clearTimeout(saveT);saveT=setTimeout(flush,1500);
     if(!scroll){const v=$('#viewer');v.classList.remove('flip');void v.offsetWidth;v.classList.add('flip')}});
   rend.on('keyup',k=>{if(k.key==='ArrowRight')go(1);if(k.key==='ArrowLeft')go(-1)});
